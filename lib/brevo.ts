@@ -8,6 +8,7 @@ interface BrevoContact {
     SMS?: string | null;
     YOUR_PREFERRED_LANGUAGE?: string | null;
     VOLUNTEER_ID?: string | null;
+    REFERRAL_CODE?: string | null;
   };
   listIds?: number[];
   updateEnabled?: boolean;
@@ -131,22 +132,13 @@ export async function importBrevoContacts(
         process_id: result.processId,
       };
     } else {
-      const errorData = (await response.json()) as BrevoError;
-      console.error(
-        `Brevo import API error (${response.status}): ${errorData.message}`,
-      );
       return {
         success: false,
-        error: `${errorData.code}: ${errorData.message}`,
+        error: `Import failed with status ${response.status}`,
       };
     }
-  } catch (error) {
-    console.error("Failed to import Brevo contacts:", error);
-    const errorMessage = error instanceof Error ? error.message : String(error);
-    return {
-      success: false,
-      error: `Exception: ${errorMessage}`,
-    };
+  } catch {
+    return { success: false, error: "Import request failed" };
   }
 }
 

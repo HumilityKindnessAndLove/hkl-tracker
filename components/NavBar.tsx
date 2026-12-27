@@ -1,13 +1,19 @@
 "use client";
 
-import { Home, Pencil, Send, User } from "lucide-react";
+import { Home, Pencil, User } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 const items = [
-  { href: "/form", label: "HKL Form", icon: Send },
-  { href: "/interaction", label: "Interaction", icon: Pencil },
+  { href: "/form", label: "HKL Form", icon: Pencil },
+  // { href: "/interaction", label: "Interaction", icon: Pencil },
+  { href: "/profile", label: "Profile", icon: User },
+];
+
+const mobileItems = [
+  { href: "/form", label: "Form", icon: Pencil },
   { href: "/profile", label: "Profile", icon: User },
 ];
 
@@ -73,27 +79,29 @@ export default function NavBar({
       <nav
         aria-label="Primary"
         ref={bottomRef}
-        className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-[var(--color-background)] backdrop-blur-sm pb-1 pt-1"
+        className="md:hidden fixed bottom-0 inset-x-0 z-50 border-t border-border bg-background/95 backdrop-blur-sm pb-[env(safe-area-inset-bottom)]"
       >
-        <div className="mx-auto max-w-4xl px-8">
-          <ul className="flex items-center justify-center gap-4">
-            {items.map(({ href, icon: Icon }) => {
-              const active = pathname === href;
-              return (
-                <li key={href}>
-                  <Button asChild variant={active ? "default" : "outline"}>
-                    <Link
-                      href={href}
-                      className="flex flex-col items-center gap-1 py-2 px-4"
-                    >
-                      <Icon className="h-5 w-5" />
-                    </Link>
-                  </Button>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
+        <ul className="mx-auto flex h-14 max-w-lg items-stretch">
+          {mobileItems.map(({ href, label, icon: Icon }) => {
+            const active = pathname === href;
+            return (
+              <li key={href} className="flex-1">
+                <Link
+                  href={href}
+                  className={cn(
+                    "flex h-full flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors",
+                    active
+                      ? "text-primary"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <Icon className="h-5 w-5" strokeWidth={active ? 2.5 : 2} />
+                  <span>{label}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
       </nav>
     </>
   );

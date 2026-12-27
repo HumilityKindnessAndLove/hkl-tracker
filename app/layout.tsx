@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Ubuntu } from "next/font/google";
 import "./globals.css";
+import { Toaster } from "sonner";
 import ContentWrapper from "@/components/ContentWrapper";
 import PWAInstaller from "@/components/PWAInstaller";
 import { ThemeProvider } from "@/components/theme-provider";
@@ -46,6 +47,7 @@ export default function RootLayout({
         <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
           <ContentWrapper>{children}</ContentWrapper>
         </ThemeProvider>
+        <Toaster richColors closeButton position="top-center" />
       </body>
     </html>
   );

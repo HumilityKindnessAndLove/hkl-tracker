@@ -5,6 +5,7 @@ import {
   type BrevoImportContact,
   importBrevoContacts,
 } from "@/lib/brevo";
+import { callbackUrl, isCron } from "@/lib/brevo-auth";
 import { createClient } from "@/lib/supabase/server";
 
 type FormSubmission = Database["public"]["Tables"]["form_submissions"]["Row"];
@@ -33,23 +34,8 @@ export async function GET(request: Request) {
   const startTime = Date.now();
   let cronJobId: string | null = null;
 
-  const authHeader = request.headers.get("authorization");
-
-  if (process.env.NODE_ENV === "production") {
-    if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
-      console.error("[Brevo Sync] Unauthorized cron request attempt");
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-  } else {
-    if (
-      process.env.CRON_SECRET &&
-      authHeader !== `Bearer ${process.env.CRON_SECRET}`
-    ) {
-      console.warn(
-        "[Brevo Sync] Development mode: Invalid or missing CRON_SECRET",
-      );
-    }
-  }
+  if (!isCron(request))
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
     const supabase = await createClient();
@@ -64,7 +50,7 @@ export async function GET(request: Request) {
       .select()
       .single();
 
-    if (cronJobError || !cronJob) {
+    if (cronJobError || !cronJob?.id) {
       console.error("Failed to create brevo_syncs record:", cronJobError);
       return NextResponse.json(
         { error: "Failed to initialize cron job" },
@@ -74,6 +60,20 @@ export async function GET(request: Request) {
 
     cronJobId = cronJob.id;
     console.log(`[Brevo Sync ${cronJobId}] Started`);
+
+    // Recover missed callbacks from the authenticated worker, never from an unrelated webhook.
+    await supabase
+      .from("form_submissions")
+      .update({
+        brevo_status: "error",
+        brevo_error: "Import confirmation timed out",
+      })
+      .eq("brevo_status", "processing")
+      .lt(
+        "brevo_last_attempt_at",
+        new Date(Date.now() - 24 * 3600_000).toISOString(),
+      )
+      .throwOnError();
 
     // Query pending submissions
     const { data: submissions, error: queryError } = await supabase
@@ -127,9 +127,25 @@ export async function GET(request: Request) {
       `[Brevo Sync ${cronJobId}] Processing ${submissionsToProcess.length} submissions`,
     );
 
+    if (!submissionsToProcess.length) {
+      await supabase
+        .from("brevo_syncs")
+        .update({
+          status: "completed",
+          completed_at: new Date().toISOString(),
+          contacts_sent: 0,
+        })
+        .eq("id", cronJobId)
+        .throwOnError();
+      return NextResponse.json({
+        cronJobId,
+        status: "completed",
+        contacts_sent: 0,
+      });
+    }
     // Prepare contacts for bulk import
     const contactsToImport: BrevoImportContact[] = [];
-    const submissionIdMap = new Map<string, string>();
+    const submissionIds: string[] = [];
 
     for (const submission of submissionsToProcess) {
       // Update attempt tracking
@@ -157,7 +173,7 @@ export async function GET(request: Request) {
       }
 
       contactsToImport.push(contact);
-      submissionIdMap.set(submission.email, submission.id);
+      submissionIds.push(submission.id);
     }
 
     console.log(
@@ -167,23 +183,16 @@ export async function GET(request: Request) {
     // Import contacts in bulk
     if (contactsToImport.length > 0) {
       try {
-        // Construct the webhook URL
-        const webhookUrl = `${process.env.NEXT_PUBLIC_SITE_URL}/api/webhooks/brevo-import-complete`;
-
-        console.log(
-          `[Brevo Sync ${cronJobId}] Importing with webhook URL: ${webhookUrl}`,
-        );
-
+        const webhookUrl = callbackUrl(cronJob.id);
         const brevoResult = await importBrevoContacts(
           contactsToImport,
           undefined, // Use default list IDs
           webhookUrl,
         );
 
-        if (brevoResult.success) {
+        if (brevoResult.success && brevoResult.process_id != null) {
           // Update all submissions as "processing" - queued for import
           // The webhook will update them to "success" once Brevo confirms completion
-          const submissionIds = Array.from(submissionIdMap.values());
 
           const { error: updateError } = await supabase
             .from("form_submissions")
@@ -218,6 +227,10 @@ export async function GET(request: Request) {
                 },
               })
               .eq("id", cronJobId);
+            return NextResponse.json(
+              { error: "Recording submissions failed" },
+              { status: 500 },
+            );
           } else {
             console.log(
               `[Brevo Sync ${cronJobId}] Successfully queued ${contactsToImport.length} contacts for import. Process ID: ${brevoResult.process_id}`,
@@ -229,14 +242,14 @@ export async function GET(request: Request) {
               .update({
                 status: "processing",
                 contacts_sent: contactsToImport.length,
-                brevo_process_id: brevoResult.process_id,
+                brevo_process_id: String(brevoResult.process_id),
                 metadata: {
                   batch_size: BATCH_SIZE,
                   execution_time_ms: Date.now() - startTime,
                   submissions_queried: submissions.length,
                   submissions_filtered: submissionsToProcess.length,
                   submission_ids: submissionIds,
-                  brevo_process_id: brevoResult.process_id,
+                  brevo_process_id: String(brevoResult.process_id),
                 },
               })
               .eq("id", cronJobId);
@@ -246,6 +259,10 @@ export async function GET(request: Request) {
                 `[Brevo Sync ${cronJobId}] Failed to update sync job with process ID:`,
                 syncUpdateError,
               );
+              return NextResponse.json(
+                { error: "Recording import failed" },
+                { status: 500 },
+              );
             } else {
               console.log(
                 `[Brevo Sync ${cronJobId}] Updated sync job with process ID: ${brevoResult.process_id}`,
@@ -254,7 +271,6 @@ export async function GET(request: Request) {
           }
         } else {
           // Bulk import failed - mark all submissions as error
-          const submissionIds = Array.from(submissionIdMap.values());
 
           await supabase
             .from("form_submissions")
@@ -287,11 +303,12 @@ export async function GET(request: Request) {
             })
             .eq("id", cronJobId);
         }
+        if (!brevoResult.success || brevoResult.process_id == null)
+          return NextResponse.json({ error: "Import failed" }, { status: 502 });
       } catch (error) {
         // Handle bulk import exception
         const errorMessage =
           error instanceof Error ? error.message : String(error);
-        const submissionIds = Array.from(submissionIdMap.values());
 
         await supabase
           .from("form_submissions")
@@ -324,6 +341,7 @@ export async function GET(request: Request) {
             },
           })
           .eq("id", cronJobId);
+        return NextResponse.json({ error: "Import failed" }, { status: 502 });
       }
     }
 

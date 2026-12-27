@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { BREVO_LANGUAGE_MAP, createBrevoContact } from "@/lib/brevo";
+import { isCron } from "@/lib/brevo-auth";
 import { createClient } from "@/lib/supabase/server";
 
 export const maxDuration = 300;
@@ -11,7 +12,9 @@ async function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  if (!isCron(request))
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const supabase = await createClient();
 

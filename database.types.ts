@@ -144,6 +144,7 @@ export type Database = {
           sms: string | null;
           source: string | null;
           volunteer_id: string | null;
+          referral_code: string | null;
         };
         Insert: {
           brevo_error?: string | null;
@@ -164,6 +165,7 @@ export type Database = {
           sms?: string | null;
           source?: string | null;
           volunteer_id?: string | null;
+          referral_code?: string | null;
         };
         Update: {
           brevo_error?: string | null;
@@ -184,6 +186,7 @@ export type Database = {
           sms?: string | null;
           source?: string | null;
           volunteer_id?: string | null;
+          referral_code?: string | null;
         };
         Relationships: [
           {
