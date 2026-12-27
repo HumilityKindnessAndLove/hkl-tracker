@@ -1,10 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import { Ubuntu } from "next/font/google";
 import "./globals.css";
+import { Toaster } from "sonner";
 import ContentWrapper from "@/components/ContentWrapper";
 import PWAInstaller from "@/components/PWAInstaller";
 import { ThemeProvider } from "@/components/theme-provider";
-import { Toaster } from "sonner";
 
 const ubuntu = Ubuntu({
   variable: "--font-ubuntu",
